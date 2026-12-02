@@ -36,8 +36,9 @@ The amazing thing is that a single change in the recipe can have huge effects. I
 
 <p align="center">
   <img src="images/sickle-cell.png" alt="A single-letter mutation in the HBB gene changes glutamate to valine, causing haemoglobin to clump and red blood cells to sickle" width="600">
+  <br>
+  <sub>Image: Ramadas &amp; Sparkenbaugh (2023), <a href="https://doi.org/10.3389/fmed.2023.1141020"><em>Front. Med.</em> 10:1141020</a>, Figure 1. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</sub>
 </p>
-<!-- TODO: add image credit -->
 
 ### What an amino acid is
 
@@ -79,8 +80,9 @@ The classic method is **X-ray crystallography**. The first protein structure eve
 
 <p align="center">
   <img src="images/myoglobin.png" alt="Ribbon model of myoglobin, mostly alpha helices wrapped around a heme group" width="360">
+  <br>
+  <sub>Image: sperm whale myoglobin, <a href="https://www.rcsb.org/structure/2MGM">PDB 2MGM</a> (Quillin et al., 1993), from the RCSB PDB.</sub>
 </p>
-<!-- TODO: add image credit -->
 
 All of these are slow and expensive, which is why predicting structure from sequence is such a big deal. The current best models include **AlphaFold** (Google DeepMind) and **ESMFold** (Meta's ESM team).
 
