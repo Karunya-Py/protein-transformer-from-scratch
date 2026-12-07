@@ -6,3 +6,5 @@ weights/
 Transformer/
 __pycache__/
 *.npz
+
+data/

@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![NumPy](https://img.shields.io/badge/NumPy-from%20scratch-013243?logo=numpy&logoColor=white)
-![Status](https://img.shields.io/badge/status-forward%20pass%20done-yellow)
+![Status](https://img.shields.io/badge/status-model%20%2B%20dataset%20ready-yellow)
 
 A transformer encoder built from scratch in NumPy, trained on protein sequences, to see whether its attention can pick up which amino acids touch each other in 3D, using nothing but the sequence.
 
@@ -86,6 +86,34 @@ The classic method is **X-ray crystallography**. The first protein structure eve
 
 All of these are slow and expensive, which is why predicting structure from sequence is such a big deal. The current best models include **AlphaFold** (Google DeepMind) and **ESMFold** (Meta's ESM team).
 
+### The Ras superfamily and PF00071
+
+For my first dataset, I'm training on the **Ras superfamily** (named after "Rat sarcoma virus"), a group of monomeric G proteins that act as molecular switches inside cells. They help control cell growth, cell division, and communication between cells.
+
+The superfamily splits into five main families: Ras, Rho, Ran, Rab, and Arf GTPases. The Ras family itself divides into six subfamilies (Ras, Ral, Rap, Rheb, Rad, and Rit), with Miro as a newer member. Every subfamily shares a core G domain of roughly 160 to 200 amino acids that binds and hydrolyses GTP.
+
+When a Ras protein binds **GTP**, it turns **ON** and signals downstream proteins. When GTP is hydrolysed to **GDP** and a phosphate group (`PO4^2-`) is released, Ras turns **OFF** and stops signalling.
+
+<p align="center">
+  <img src="images/RAS.png" alt="Ras molecular switch cycle between OFF (GDP-bound, assisted by GAP) and ON (GTP-bound, assisted by GEF)" width="460">
+</p>
+
+<p align="center">
+  <img src="images/image.png" alt="3D ribbon model of a small GTPase G domain bound to a guanine nucleotide and magnesium ion" width="380">
+</p>
+
+**Pfam** groups protein regions into families by sequence similarity and shared structural or functional traits. In this project I'm using Pfam family **`PF00071`**. `PF00071` is not a single gene, protein, or organism: it labels the conserved small GTPase domain shared across several subfamilies:
+
+| Subfamily | Main role |
+|---|---|
+| Ras | Cell growth and signalling |
+| Rab | Vesicle transport and intracellular trafficking |
+| Rac | Cytoskeleton regulation and cell movement |
+| Ral | Cell signalling and membrane trafficking |
+| Ran | Transport between the nucleus and cytoplasm |
+| Rap | Cell adhesion and signalling |
+| Ypt1 | Vesicle trafficking, especially in yeast |
+
 ---
 
 ## What I'm doing
@@ -98,13 +126,11 @@ All of these are slow and expensive, which is why predicting structure from sequ
 
 The original transformer from *Attention Is All You Need* was built for translation, so it has two halves. I'm only building the **left half, the encoder**, because I don't need to generate text, just understand the sequence. The encoder also lets every position look at every other position in both directions, which matters for finding contacts.
 
-<!-- TODO: add images/transformer-architecture.png, then uncomment this block
 <p align="center">
   <img src="images/transformer-architecture.png" alt="The transformer architecture from Attention Is All You Need; this project builds only the left half, the encoder" width="380">
   <br>
   <em>The transformer from Vaswani et al. (2017). This project builds the left half.</em>
 </p>
--->
 
 ---
 
@@ -114,7 +140,7 @@ To get good at filling in blanks, a model has to learn which positions depend on
 
 So: **do the attention maps of a small transformer, trained only on sequences, recover real 3D contacts? And how does that compare to the classical method?**
 
-The classical method uses evolution: line up the same protein from many species, and positions that mutate together are probably touching. I'll compare three approaches on the same protein families:
+The classical method uses evolution: line up the same protein from many species, and positions that mutate together are probably touching. I'm starting with 5,000 unique sequences from `PF00071` (fetched from UniProt by `dataset.py`) and scoring contacts against the experimental crystal structure `2FN4` from the PDB, comparing three approaches:
 
 ```mermaid
 flowchart LR
@@ -167,28 +193,79 @@ flowchart TD
 | Blocks | 4 (planned) |
 | Training task | Masked amino acid prediction |
 
+### Step-by-step architecture
+
+How a masked protein sequence moves through [`model.py`](model.py):
+
+<p align="center">
+  <img src="images/fig1_overview.png" alt="Overview of the encoder forward pass and attention-map contact extraction" width="820">
+</p>
+
+<p align="center">
+  <img src="images/fig2_embedding.png" alt="Token and positional embedding lookup tables summed into input matrix X" width="780">
+</p>
+
+<p align="center">
+  <img src="images/fig8_block.png" alt="Pre-norm encoder block with residual connections around attention and feed-forward sublayers" width="820">
+</p>
+
+<p align="center">
+  <img src="images/fig6_layernorm.png" alt="Layer normalization across the 64-dimensional vector at each sequence position" width="760">
+</p>
+
+<p align="center">
+  <img src="images/fig5_multihead.png" alt="Multi-head attention splitting Q, K, and V across 4 heads of size 16" width="820">
+</p>
+
+<p align="center">
+  <img src="images/fig3_attention_scores.png" alt="Scaled dot-product scores QK^T / sqrt(d_h), PAD column masking, and row-wise softmax" width="780">
+</p>
+
+<p align="center">
+  <img src="images/fig4_attention_values.png" alt="Attention output built by blending value vectors with softmax attention weights" width="780">
+</p>
+
+<p align="center">
+  <img src="images/fig7_feedforward.png" alt="Position-wise feed-forward network expanding from 64 to 256 with GELU and projecting back to 64" width="760">
+</p>
+
+<details>
+<summary>Handwritten backward-pass derivations (softmax cross-entropy, FFNN, and attention)</summary>
+
+<p align="center">
+  <img src="images/derivation_01_softmax_ce_1.jpg" alt="Softmax and cross-entropy setup" width="380">
+  <img src="images/derivation_02_softmax_ce_2.jpg" alt="Softmax cross-entropy derivative, case i = t" width="380">
+  <img src="images/derivation_03_softmax_ce_3.jpg" alt="Softmax cross-entropy derivative, case i != t and per-slot gradient P - Y" width="380">
+  <img src="images/derivation_04_ffnn_shapes.jpg" alt="Feed-forward input and weight matrix shapes" width="380">
+  <img src="images/derivation_05_ffnn_linear_backward.jpg" alt="Linear layer derivative with respect to weights and bias" width="380">
+  <img src="images/derivation_06_ffnn_matrix_grads.jpg" alt="Matrix-form gradients for linear layer weights, bias, and input" width="380">
+  <img src="images/derivation_07_attention_forward.jpg" alt="Multi-head attention forward equations and tensor dimensions" width="380">
+  <img src="images/derivation_08_attention_flow.jpg" alt="Multi-head attention computation graph" width="380">
+  <img src="images/derivation_09_attention_softmax_1.jpg" alt="Attention softmax derivative for off-diagonal entries" width="380">
+  <img src="images/derivation_10_attention_softmax_2.jpg" alt="Attention softmax derivative for diagonal entries and chain rule" width="380">
+  <img src="images/derivation_11_attention_backward.jpg" alt="Final attention backward equations for dL/dA, dL/dS, and dL/dV" width="380">
+</p>
+
+</details>
+
 ---
 
 ## Done so far
 
-**Forward pass (NumPy)**
+**Forward and backward pass (NumPy)**
 - [x] Vocabulary: 20 amino acids + `[PAD]`, `[MASK]`, `[UNK]` = 23 tokens
-- [x] `encode`: protein string → 512 token IDs (padded, long sequences cropped to a random 512 window)
-- [x] Embedding table (23 × 64), learned
-- [x] Positional table (512 × 64), learned
+- [x] `encode`: protein string -> 512 token IDs (padded, long sequences cropped to a random 512 window)
+- [x] Embedding table (23 x 64) and positional table (512 x 64), learned
 - [x] Multi-head attention: 4 heads of 16, with padding mask
 - [x] Layer norm with gamma and beta (pre-norm)
-- [x] Feed-forward: 64 → 256 → GELU → 64
-- [x] One full encoder block, forward pass working
+- [x] Feed-forward: 64 -> 256 -> GELU -> 64
+- [x] Modular `Model`, `Layer`, `Block`, and `OutputHead` classes with stacked blocks, `config.json` validation, and per-layer `.npz` checkpoints
+- [x] Backward pass written by hand for all layers and verified against finite differences
+- [x] `dataset.py`: fetches 5,000 unique `PF00071` sequences from UniProt and `2fn4.cif` from the PDB
 
 **Next up**
-- [ ] Store all weights in one file, one set per block
-- [ ] Stack 4 blocks
-- [ ] Output head (64 → 23) and loss
-- [ ] Backward pass, written by hand
-- [ ] Training loop with Adam
+- [ ] Masked language model loss and Adam training loop
 - [ ] Verify against PyTorch
-- [ ] Data: protein families from Pfam, structures from the PDB
 - [ ] Baselines and DCA
 - [ ] Contact evaluation from attention maps
 - [ ] Comparison with ESM-2 (35M)
