@@ -1,7 +1,7 @@
+import json
 import uuid
 import numpy as np
 from pathlib import Path
-json_lib = __import__('json')
 
 FILE_PATH = Path("weights")
 SEED = 36
@@ -173,12 +173,12 @@ class Model:
 
         if config_path.exists():
             with open(config_path) as f:
-                saved = json_lib.load(f)
+                saved = json.load(f)
             if saved != current:
                 raise ValueError("config mismatch!!")
         else:
             with open(config_path, "w") as f:
-                json_lib.dump(current, f, indent=4)
+                json.dump(current, f, indent=4)
 
 
 class Attention(Layer):
@@ -221,7 +221,6 @@ class Attention(Layer):
         self.cache["Q_h"] = Q_h
         self.cache["K_h"] = K_h
         self.cache["V_h"] = V_h
-        self.cache["S"] = S
         self.cache["A"] = A
         self.cache["O"] = O
 
@@ -381,7 +380,6 @@ class Block:
         return x, attention_weights
 
     def backward(self, grad_out):
-        # fix later: clean up this residual chain if it gets too slow
         grad_x_mid, grad_ffnn_out = residual_backward(grad_out)
         grad_ln2_out = self.ffnn.backward(grad_ffnn_out)
         grad_x_mid_from_ln2 = self.ln2.backward(grad_ln2_out)
