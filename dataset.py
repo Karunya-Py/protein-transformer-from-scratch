@@ -13,7 +13,6 @@ TARGET_COUNT = 5000
 MAX_LEN = 512
 OUT_DIR = Path("data") / PFAM_ID
 
-VALID_AA = set("ACDEFGHIKLMNPQRSTVWY")
 UNIPROT_SEARCH_URL = "https://rest.uniprot.org/uniprotkb/search"
 RCSB_DOWNLOAD_BASE = "https://files.rcsb.org/download"
 
@@ -49,7 +48,7 @@ def extract_next_link(link_header):
 
 
 def clean_sequence(seq):
-    seq = "".join(ch for ch in seq.upper() if ch in VALID_AA)
+    seq = "".join(ch for ch in seq.upper() if ch.isalpha())
     return seq if len(seq) > 0 else None
 
 

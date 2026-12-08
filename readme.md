@@ -260,7 +260,7 @@ How a masked protein sequence moves through [`model.py`](model.py):
 - [x] Layer norm with gamma and beta (pre-norm)
 - [x] Feed-forward: 64 -> 256 -> GELU -> 64
 - [x] Modular `Model`, `Layer`, `Block`, and `OutputHead` classes with stacked blocks, `config.json` validation, and per-layer `.npz` checkpoints
-- [x] Backward pass written by hand for all layers and verified against finite differences
+- [x] Backward pass written by hand for all layers and verified against finite differences (`python tests/grad_check.py`)
 - [x] `dataset.py`: fetches 5,000 unique `PF00071` sequences from UniProt and `2fn4.cif` from the PDB
 
 **Next up**

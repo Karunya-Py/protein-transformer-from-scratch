@@ -19,6 +19,18 @@ PAD_ID = token_to_id['[PAD]']
 MASK_ID = token_to_id['[MASK]']
 UNK_ID = token_to_id['[UNK]']
 VOCAB_SIZE = len(alphabet)
+MAX_LEN = 512
+
+
+def encode(sequence, rng, max_len=MAX_LEN):
+    sequence = sequence.upper().strip()
+    if len(sequence) > max_len:
+        start = rng.integers(0, len(sequence) - max_len + 1)
+        sequence = sequence[start:start + max_len]
+    ids = np.full(max_len, PAD_ID, dtype=np.int64)
+    for i, letter in enumerate(sequence):
+        ids[i] = token_to_id.get(letter, UNK_ID)
+    return ids
 
 def softmax(x):
     max_ = np.max(x, axis=-1, keepdims=True)
@@ -320,8 +332,9 @@ class Normalize(Layer):
 
     def forward(self, x):
         mean = np.mean(x, axis=-1, keepdims=True)
-        std = np.std(x, axis=-1, keepdims=True)
-        x_norm = (x - mean) / (std + 1e-6)
+        var = np.var(x, axis=-1, keepdims=True)
+        std = np.sqrt(var + 1e-5)
+        x_norm = (x - mean) / std
         self.cache["x_norm"] = x_norm
         self.cache["std"] = std
         return self.params["gamma"] * x_norm + self.params["beta"]
@@ -338,7 +351,7 @@ class Normalize(Layer):
         dx_norm = grad_out * gamma
         mean_dx = np.mean(dx_norm, axis=-1, keepdims=True)
         mean_dx_xnorm = np.mean(dx_norm * x_norm, axis=-1, keepdims=True)
-        grad_x = (dx_norm - mean_dx - x_norm * mean_dx_xnorm) / (std + 1e-6)
+        grad_x = (dx_norm - mean_dx - x_norm * mean_dx_xnorm) / std
         return grad_x
 
 
