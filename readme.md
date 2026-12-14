@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![NumPy](https://img.shields.io/badge/NumPy-from%20scratch-013243?logo=numpy&logoColor=white)
-![Status](https://img.shields.io/badge/status-training%20works%2C%20fixing%20overfitting-yellow)
+![Status](https://img.shields.io/badge/status-training%20works%2C%20PyTorch%20version%20next-yellow)
 
 A transformer encoder built from scratch in NumPy, trained on protein sequences, to see whether its attention can pick up which amino acids touch each other in 3D, using nothing but the sequence.
 
@@ -17,6 +17,7 @@ This is a learning project first: I want to properly understand attention by bui
 - [The research question](#the-research-question)
 - [How the model works](#how-the-model-works)
 - [Done so far](#done-so-far)
+- [Results](#results)
 - [References](#references)
 - [Videos that helped me](#videos-that-helped-me)
 
@@ -276,26 +277,62 @@ python train.py
 
 This now needs an NVIDIA GPU.
 
-First run, on the old `PF00071` dataset (3,000 steps, about 24 minutes on a laptop CPU):
-
-| | Loss | Accuracy on hidden letters |
-|---|---|---|
-| Guessing by amino acid frequency | 2.90 | 7.6% |
-| Validation (270 proteins) | 2.61 | 20.8% |
-| Training (3,112 proteins) | 2.00 | 38.3% |
-
-These are from step 2,700, the best validation loss. Similar proteins are kept on the same side of the split, so validation tests proteins with no close relatives in training.
-
-**Current problem: overfitting.** I continued the run for another 1,100 steps. Training accuracy rose to 43.9%, but validation stayed flat at about 2.60 loss and 22.6% accuracy. The likely reason is that many `PF00071` sequences are near-copies of each other, so the model gains more from memorising them than from learning general patterns.
-
 **Next up**
 - [x] Strictly remove highly similar sequences from the dataset
 - [x] Sample a mix of proteins from the subfamilies of the Ras superfamily (Ras, Rab, Rho and so on)
-- [ ] Train on the new dataset (about 8,200 steps)
+- [x] Train on the new dataset (about 8,200 steps)
+- [x] Comparison with ESM-2 (8M and 35M)
 - [ ] Build the same architecture in PyTorch and compare the two with the same hyperparameters
-- [ ] Baselines and DCA
+- [ ] A simple baseline that guesses from the neighbouring letters, and DCA
 - [ ] Contact evaluation from attention maps
-- [ ] Comparison with ESM-2 (35M)
+
+---
+
+## Results
+
+The model plays a fill-in-the-blank game. I hide 15% of the letters in a protein and it has to guess them. These are the scores on 518 proteins it never saw in training:
+
+| | Loss (lower is better) | Letters right out of 100 |
+|---|---|---|
+| Always guessing the most common letters | 2.90 | 9.5 |
+| **This model** (about 235,000 weights) | **2.55** | **20.9** |
+| ESM-2 8M (7.5 million weights) | 2.29 | 29.5 |
+| ESM-2 35M (33.5 million weights) | 2.04 | 36.7 |
+
+So it gets about twice as many right as simple guessing, and it is a bit over halfway from guessing to ESM-2 8M. ESM-2 is clearly better, but it is 32 times bigger and was trained on tens of millions of proteins. Mine was trained on 5,962, on my laptop, in about 48 minutes.
+
+![Training and validation loss for both runs](images/training_curves.png)
+
+The two runs use different validation proteins, so compare the shapes of the lines and not the exact heights.
+
+### What happened
+
+**1. The first run looked good, but it was memorising.** I trained on `PF00071` only, 3,000 steps on the CPU. The best validation score was 2.61 loss and 20.8%, but training was already at 38.3%. I continued it for another 1,100 steps. Training went up to 43.9% and validation stayed at about 2.60.
+
+**2. The data was the problem.** 93% of those proteins had a near-copy in the dataset (3-letter chunk similarity above 0.3). The model could gain more by remembering them than by learning general patterns.
+
+**3. I rebuilt the dataset.** It now has proteins from seven subfamilies, and a protein is dropped if it is more than 0.3 similar to one already kept. That left 6,480 proteins and no near-copies. This makes the test harder, because there is nothing similar to lean on.
+
+**4. I moved it to the GPU.** Switching from NumPy to CuPy made it about 1.5x faster. It still trains one protein at a time to keep the code simple. Batching would be much faster, and I will do that in PyTorch.
+
+**5. The second run learned slowly, but properly.** It went through the data 22 times, and at the end training was at 2.53 and validation at 2.55, so there is almost no gap. In the first run the gap ended at 0.70.
+
+**6. I tested ESM-2 on the same thing.** Meta's published scores are on different proteins, so they can't be compared directly. I gave ESM-2 the same 518 proteins with the same letters hidden. It won.
+
+### What I don't know yet
+
+- **What kind of patterns it learned.** Beating letter frequency is a low bar. It could be mostly using the letters right next to the hidden one. A simple baseline that only looks at the neighbours would show this.
+- **If the attention finds contacts.** This is the actual research question and I haven't tested it yet.
+- **How much ESM-2 has already seen.** It was trained on a huge public database, so some of these 518 proteins were probably in it.
+- It only knows the Ras superfamily, so these scores say nothing about other proteins.
+
+All the numbers are in [`results/`](results/). Steps 1400, 1600 and 2200 of the second run are missing because I didn't save them in time. The ESM-2 test (`results/esm2_benchmark.py`) and the graph (`results/plot.py`) were made using Claude.
+
+### The best part
+
+Honestly, the best part of this whole project is watching it train. Every 200 steps it stops and checks itself on proteins it has never seen, and I sit there waiting for one number, the val loss, to see if it learned a little.
+
+On the second run it got stuck. From step 1000 to 1200 the val loss went from 2.838 to 2.837, and I thought that was it. Then by step 1800 it was at 2.792 and dropping again. It's a tiny change, but when you derived the gradients yourself, seeing that number go down gives you a kind of rush.
 
 ---
 
