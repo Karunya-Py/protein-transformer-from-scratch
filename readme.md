@@ -311,13 +311,23 @@ The two runs use different validation proteins, so compare the shapes of the lin
 
 **2. The data was the problem.** 93% of those proteins had a near-copy in the dataset (3-letter chunk similarity above 0.3). The model could gain more by remembering them than by learning general patterns.
 
-**3. I rebuilt the dataset.** It now has proteins from seven subfamilies, and a protein is dropped if it is more than 0.3 similar to one already kept. That left 6,480 proteins and no near-copies. This makes the test harder, because there is nothing similar to lean on.
+**3. I rebuilt the dataset.** It now has proteins from seven subfamilies, and a protein is dropped if it is more than 0.3 similar to one already kept. That left 6,480 proteins and no near-copies. In both runs, no validation protein is more than 0.3 similar to a training protein, so the copies made the first model memorise but did not leak into its validation score.
 
 **4. I moved it to the GPU.** Switching from NumPy to CuPy made it about 1.5x faster. It still trains one protein at a time to keep the code simple. Batching would be much faster, and I will do that in PyTorch.
 
 **5. The second run learned slowly, but properly.** It went through the data 22 times, and at the end training was at 2.53 and validation at 2.55, so there is almost no gap. In the first run the gap ended at 0.70.
 
-**6. I tested ESM-2 on the same thing.** Meta's published scores are on different proteins, so they can't be compared directly. I gave ESM-2 the same 518 proteins with the same letters hidden. It won.
+**6. I gave both models the same test.** Both runs got about 21% on validation, but on different proteins. So I took the 464 validation proteins from the second run that are not similar to anything the first model trained on:
+
+| | Letters right out of 100 |
+|---|---|
+| Always guessing the most common letter | 9.1 |
+| First model | 12.6 |
+| Second model | 21.2 |
+
+The first model mostly learned its own narrow dataset. This test does favour the second model, because it trained on all seven subfamilies and for longer, so the improvement comes from the new data and the longer training together.
+
+**7. I tested ESM-2 on the same thing.** Meta's published scores are on different proteins, so they can't be compared directly. I gave ESM-2 the same 518 proteins with the same letters hidden. It won.
 
 ### What I don't know yet
 
