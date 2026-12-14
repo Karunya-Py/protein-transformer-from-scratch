@@ -2,6 +2,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import cupy as cp
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -22,7 +23,7 @@ def all_layers(net):
 def loss(net, ids, masked, targets):
     logits, _ = net.forward(ids)
     p = m.softmax(logits)
-    return -np.mean(np.log(p[masked, targets])), p
+    return -float(cp.mean(cp.log(p[masked, targets]))), p
 
 
 def main():
@@ -34,15 +35,15 @@ def main():
         # float64 so the finite differences are accurate; bigger random weights so every path matters
         for layer in all_layers(net):
             for name in layer.params:
-                layer.params[name] = layer.params[name].astype(np.float64) + rng.normal(0, 0.3, layer.params[name].shape)
-                layer.grads[name] = np.zeros_like(layer.params[name])
+                layer.params[name] = layer.params[name].astype(cp.float64) + cp.asarray(rng.normal(0, 0.3, layer.params[name].shape))
+                layer.grads[name] = cp.zeros_like(layer.params[name])
 
-        ids = np.array([5, 7, m.MASK_ID, 9, m.MASK_ID, 12, 4, m.PAD_ID, m.PAD_ID, m.PAD_ID])
-        masked = np.array([2, 4])
-        targets = np.array([8, 15])
+        ids = cp.array([5, 7, m.MASK_ID, 9, m.MASK_ID, 12, 4, m.PAD_ID, m.PAD_ID, m.PAD_ID])
+        masked = cp.array([2, 4])
+        targets = cp.array([8, 15])
 
         _, p = loss(net, ids, masked, targets)
-        grad_logits = np.zeros_like(p)
+        grad_logits = cp.zeros_like(p)
         grad_logits[masked] = p[masked]
         grad_logits[masked, targets] -= 1
         grad_logits /= len(masked)
@@ -57,7 +58,7 @@ def main():
                 for n, idx in enumerate(np.ndindex(param.shape)):
                     if n >= SAMPLES_PER_PARAM:
                         break
-                    old = param[idx]
+                    old = float(param[idx])
                     param[idx] = old + STEP
                     loss_plus, _ = loss(net, ids, masked, targets)
                     param[idx] = old - STEP
@@ -65,7 +66,7 @@ def main():
                     param[idx] = old
 
                     numeric = (loss_plus - loss_minus) / (2 * STEP)
-                    analytic = layer.grads[name][idx]
+                    analytic = float(layer.grads[name][idx])
                     errors.append(abs(numeric - analytic) / max(1e-8, abs(numeric) + abs(analytic)))
                 error = max(errors)
                 worst = max(worst, error)

@@ -1,4 +1,5 @@
 """Run with: python -m pytest test_train.py"""
+import cupy as cp
 import numpy as np
 import pytest
 
@@ -18,8 +19,8 @@ def test_gradients_match_finite_differences(layers_and_model):
     rng = np.random.default_rng(0)
     for layer in layers:
         for k, p in layer.params.items():
-            layer.params[k] = p.astype(np.float64) + rng.normal(0, 0.2, p.shape)
-            layer.grads[k] = np.zeros(p.shape)
+            layer.params[k] = p.astype(cp.float64) + cp.asarray(rng.normal(0, 0.2, p.shape))
+            layer.grads[k] = cp.zeros(p.shape)
     ids = rng.integers(3, 23, 40)
     masked, hidden = train.mask(ids, rng)
 
@@ -29,13 +30,13 @@ def test_gradients_match_finite_differences(layers_and_model):
     model.backward(run()[2])
     for layer in layers:
         for k, p in layer.params.items():
-            nudge = 1e-5 * rng.normal(size=p.shape)
+            nudge = cp.asarray(1e-5 * rng.normal(size=p.shape))
             p += nudge
             up = run()[0]
             p -= 2 * nudge
             down = run()[0]
             p += nudge
-            assert (up - down) / 2 == pytest.approx(np.sum(layer.grads[k] * nudge), rel=1e-4, abs=1e-12)
+            assert (up - down) / 2 == pytest.approx(float(cp.sum(layer.grads[k] * nudge)), rel=1e-4, abs=1e-12)
 
 
 def test_adam_matches_pytorch(layers_and_model):
@@ -43,13 +44,13 @@ def test_adam_matches_pytorch(layers_and_model):
     layers, _ = layers_and_model
     adam = train.Adam(layers)
     rng = np.random.default_rng(0)
-    theirs = [(l, k, torch.nn.Parameter(torch.tensor(p.copy()))) for l in layers for k, p in l.params.items()]
+    theirs = [(l, k, torch.nn.Parameter(torch.tensor(p.get()))) for l in layers for k, p in l.params.items()]
     optimizer = torch.optim.Adam([p for _, _, p in theirs], lr=0.01)
     for _ in range(10):
         for layer, k, p in theirs:
-            layer.grads[k][...] = rng.normal(size=p.shape)
-            p.grad = torch.tensor(layer.grads[k].copy())
+            layer.grads[k][...] = cp.asarray(rng.normal(size=p.shape))
+            p.grad = torch.tensor(layer.grads[k].get())
         adam.step(0.01)
         optimizer.step()
     for layer, k, p in theirs:
-        np.testing.assert_allclose(layer.params[k], p.detach().numpy(), atol=1e-5)
+        np.testing.assert_allclose(layer.params[k].get(), p.detach().numpy(), atol=1e-5)

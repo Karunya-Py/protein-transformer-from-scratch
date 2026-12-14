@@ -1,17 +1,18 @@
 import time
 from pathlib import Path
 
+import cupy as cp
 import numpy as np
 from model import MASK_ID, UNK_ID, Model, softmax, token_to_id
 
 # HYPERPARMS
-DATA_FILE = Path(__file__).parent / "data/PF00071/sequences.txt"
-RUN_ID = "ras"
-STEPS = 3000
+DATA_FILE = Path(__file__).parent / "data/ras_superfamily/sequences.txt"
+RUN_ID = "ras_superfamily"
+EPOCHS = 22
 BATCH_SIZE = 16
 LR = 1e-3
 MAX_LEN = 256
-EVAL_EVERY = 100
+EVAL_EVERY = 200
 
 rng = np.random.default_rng(0)
 
@@ -60,15 +61,16 @@ def mask(ids, rng):
 
 def loss_and_grad(logits, ids, hidden):
     """Cross-entropy on the hidden positions. The gradient is P - Y there, 0 elsewhere."""
-    probs = softmax(logits[hidden])
-    rows, answers = np.arange(len(hidden)), ids[hidden]
+    hidden_gpu = cp.asarray(hidden)
+    probs = softmax(logits[hidden_gpu])
+    rows, answers = cp.arange(len(hidden)), cp.asarray(ids[hidden])
     # the derived cross entropy loss 
-    loss = -np.mean(np.log(probs[rows, answers] + 1e-12))
-    accuracy = np.mean(probs.argmax(axis=1) == answers)
+    loss = -cp.mean(cp.log(probs[rows, answers] + 1e-12))
+    accuracy = cp.mean(probs.argmax(axis=1) == answers)
     probs[rows, answers] -= 1
-    grad = np.zeros_like(logits)
-    grad[hidden] = probs / len(hidden)
-    return loss, accuracy, grad
+    grad = cp.zeros_like(logits)
+    grad[hidden_gpu] = probs / len(hidden)
+    return float(loss), float(accuracy), grad
 
 
 def get_layers(model):
@@ -83,8 +85,8 @@ class Adam:
 
     def __init__(self, layers):
         self.layers, self.t = layers, 0
-        self.m = [{k: np.zeros_like(p) for k, p in l.params.items()} for l in layers]
-        self.v = [{k: np.zeros_like(p) for k, p in l.params.items()} for l in layers]
+        self.m = [{k: cp.zeros_like(p) for k, p in l.params.items()} for l in layers]
+        self.v = [{k: cp.zeros_like(p) for k, p in l.params.items()} for l in layers]
 
     def step(self, lr):
         self.t += 1
@@ -94,7 +96,7 @@ class Adam:
                 v[k] = 0.999 * v[k] + 0.001 * g * g
                 m_fixed = m[k] / (1 - 0.9 ** self.t)
                 v_fixed = v[k] / (1 - 0.999 ** self.t)
-                layer.params[k] -= lr * m_fixed / (np.sqrt(v_fixed) + 1e-8)
+                layer.params[k] -= lr * m_fixed / (cp.sqrt(v_fixed) + 1e-8)
 
 
 def evaluate(model, seqs):
@@ -116,7 +118,9 @@ def main():
     best = evaluate(model, val_seqs)[0]
     scores = []
 
-    for step in range(1, STEPS + 1):
+    steps = EPOCHS * len(train_seqs) // BATCH_SIZE
+    print(f"{EPOCHS} epochs = {steps} steps", flush=True)
+    for step in range(1, steps + 1):
         start = time.perf_counter()
         model.zero_grad()
         for i in rng.choice(len(train_seqs), BATCH_SIZE, replace=False):

@@ -1,6 +1,7 @@
 import json
 import math
 import uuid
+import cupy as cp
 import numpy as np
 from pathlib import Path
 
@@ -34,21 +35,21 @@ def encode(sequence, rng, max_len=MAX_LEN):
     return ids
 
 def softmax(x):
-    max_ = np.max(x, axis=-1, keepdims=True)
-    exp = np.exp(x - max_)
-    return exp / np.sum(exp, axis=-1, keepdims=True)
+    max_ = cp.max(x, axis=-1, keepdims=True)
+    exp = cp.exp(x - max_)
+    return exp / cp.sum(exp, axis=-1, keepdims=True)
 
 def residual_backward(grad_out):
     return grad_out, grad_out
 
 def gelu(x):
-    return 0.5 * x * (1 + np.tanh(0.7979 * (x + 0.044715 * x * x * x)))
+    return 0.5 * x * (1 + cp.tanh(0.7979 * (x + 0.044715 * x * x * x)))
 
 def gelu_backward(z, grad_out):
     c = 0.7979
     k = 0.044715
     u = c * (z + k * z * z * z)
-    th = np.tanh(u)
+    th = cp.tanh(u)
     d_gelu = 0.5 * (1.0 + th) + 0.5 * z * (1.0 - th * th) * c * (1.0 + 3.0 * k * z * z)
     return grad_out * d_gelu
 
@@ -61,11 +62,11 @@ class Layer:
         self.weights_list = weights_list
         self.path = Path(folder) / f"{name}.npz"
         self.params = load_or_create_file(self.path, weights_list, rng)
-        self.grads = {name: np.zeros_like(val) for name, val in self.params.items()}
+        self.grads = {name: cp.zeros_like(val) for name, val in self.params.items()}
         self.cache = {}
 
     def save(self):
-        np.savez(self.path, **self.params)
+        np.savez(self.path, **{name: cp.asnumpy(p) for name, p in self.params.items()})
 
     def zero_grad(self):
         for k_name in self.grads:
@@ -91,7 +92,7 @@ def load_or_create_file(file_path, spec, rng):
                     raise ValueError(
                         f"{file_path.name}: '{name}' shape mismatch"
                     )
-                params[name] = data[name]
+                params[name] = cp.asarray(data[name])
         return params
 
     params = {}
@@ -107,7 +108,7 @@ def load_or_create_file(file_path, spec, rng):
 
     file_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez(file_path, **params)
-    return params
+    return {name: cp.asarray(p) for name, p in params.items()}
 
 
 class Model:
@@ -142,7 +143,7 @@ class Model:
         self.components = [self.embeddings, *self.blocks, self.final_ln, self.output_head]
 
     def forward(self, ids):
-        ids = np.asarray(ids)
+        ids = cp.asarray(ids)
         x = self.embeddings.forward(ids)
         attention_maps = []
         for block in self.blocks:
@@ -224,7 +225,7 @@ class Attention(Layer):
 
         S = (Q_h @ K_h.transpose(0, 2, 1)) / math.sqrt(self.HEAD_DIM)
         pad_mask = (ids == PAD_ID)
-        S[..., pad_mask] = -1e9
+        S = cp.where(pad_mask, -1e9, S)
         A = softmax(S)
         O_h = A @ V_h
         O = O_h.transpose(1, 0, 2).reshape(N, self.D_MODEL)
@@ -253,15 +254,15 @@ class Attention(Layer):
 
         G = dO.reshape(N, self.N_HEADS, self.HEAD_DIM).transpose(1, 0, 2)
 
-        dV_h = np.matmul(A.transpose(0, 2, 1), G)
-        dA = np.matmul(G, V_h.transpose(0, 2, 1))
+        dV_h = cp.matmul(A.transpose(0, 2, 1), G)
+        dA = cp.matmul(G, V_h.transpose(0, 2, 1))
 
-        sum_gA = np.sum(dA * A, axis=-1, keepdims=True)
+        sum_gA = cp.sum(dA * A, axis=-1, keepdims=True)
         dS = A * (dA - sum_gA)
 
         inv_sqrt_d = 1.0 / math.sqrt(self.HEAD_DIM)
-        dQ_h = inv_sqrt_d * np.matmul(dS, K_h)
-        dK_h = inv_sqrt_d * np.matmul(dS.transpose(0, 2, 1), Q_h)
+        dQ_h = inv_sqrt_d * cp.matmul(dS, K_h)
+        dK_h = inv_sqrt_d * cp.matmul(dS.transpose(0, 2, 1), Q_h)
 
         dQ = dQ_h.transpose(1, 0, 2).reshape(N, self.D_MODEL)
         dK = dK_h.transpose(1, 0, 2).reshape(N, self.D_MODEL)
@@ -311,13 +312,13 @@ class FeedForward(Layer):
         hidden = self.cache["hidden"]
 
         self.grads["ffnn_w2"] += hidden.T @ grad_out
-        self.grads["ffnn_b2"] += np.sum(grad_out, axis=0)
+        self.grads["ffnn_b2"] += cp.sum(grad_out, axis=0)
         d_hidden = grad_out @ self.params["ffnn_w2"].T
 
         d_z1 = gelu_backward(z1, d_hidden)
 
         self.grads["ffnn_w1"] += x.T @ d_z1
-        self.grads["ffnn_b1"] += np.sum(d_z1, axis=0)
+        self.grads["ffnn_b1"] += cp.sum(d_z1, axis=0)
         grad_x = d_z1 @ self.params["ffnn_w1"].T
 
         return grad_x
@@ -332,9 +333,9 @@ class Normalize(Layer):
         super().__init__(name, folder, rng, self.weights_list)
 
     def forward(self, x):
-        mean = np.mean(x, axis=-1, keepdims=True)
-        var = np.var(x, axis=-1, keepdims=True)
-        std = np.sqrt(var + 1e-5)
+        mean = cp.mean(x, axis=-1, keepdims=True)
+        var = cp.var(x, axis=-1, keepdims=True)
+        std = cp.sqrt(var + 1e-5)
         x_norm = (x - mean) / std
         self.cache["x_norm"] = x_norm
         self.cache["std"] = std
@@ -346,12 +347,12 @@ class Normalize(Layer):
         gamma = self.params["gamma"]
 
         reduce_axes = tuple(range(grad_out.ndim - 1))
-        self.grads["gamma"] += np.sum(grad_out * x_norm, axis=reduce_axes)
-        self.grads["beta"] += np.sum(grad_out, axis=reduce_axes)
+        self.grads["gamma"] += cp.sum(grad_out * x_norm, axis=reduce_axes)
+        self.grads["beta"] += cp.sum(grad_out, axis=reduce_axes)
 
         dx_norm = grad_out * gamma
-        mean_dx = np.mean(dx_norm, axis=-1, keepdims=True)
-        mean_dx_xnorm = np.mean(dx_norm * x_norm, axis=-1, keepdims=True)
+        mean_dx = cp.mean(dx_norm, axis=-1, keepdims=True)
+        mean_dx_xnorm = cp.mean(dx_norm * x_norm, axis=-1, keepdims=True)
         grad_x = (dx_norm - mean_dx - x_norm * mean_dx_xnorm) / std
         return grad_x
 
@@ -374,7 +375,7 @@ class Embedings(Layer):
         ids = self.cache["ids"]
         seq_len = len(ids)
 
-        np.add.at(self.grads["token_table"], ids, grad_out)
+        cp.add.at(self.grads["token_table"], ids, grad_out)
         self.grads["positional_encoding"][:seq_len] += grad_out
 
 
@@ -430,5 +431,5 @@ class OutputHead(Layer):
     def backward(self, grad_out):
         x = self.cache["x"]
         self.grads["W"] += x.T @ grad_out
-        self.grads["b"] += np.sum(grad_out, axis=0)
+        self.grads["b"] += cp.sum(grad_out, axis=0)
         return grad_out @ self.params["W"].T

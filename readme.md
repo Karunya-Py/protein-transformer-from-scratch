@@ -88,7 +88,7 @@ All of these are slow and expensive, which is why predicting structure from sequ
 
 ### The Ras superfamily and PF00071
 
-For my first dataset, I'm training on the **Ras superfamily** (named after "Rat sarcoma virus"), a group of monomeric G proteins that act as molecular switches inside cells. They help control cell growth, cell division, and communication between cells.
+I'm training on the **Ras superfamily** (named after "Rat sarcoma virus"), a group of monomeric G proteins that act as molecular switches inside cells. They help control cell growth, cell division, and communication between cells.
 
 The superfamily splits into five main families: Ras, Rho, Ran, Rab, and Arf GTPases. The Ras family itself divides into six subfamilies (Ras, Ral, Rap, Rheb, Rad, and Rit), with Miro as a newer member. Every subfamily shares a core G domain of roughly 160 to 200 amino acids that binds and hydrolyses GTP.
 
@@ -102,7 +102,7 @@ When a Ras protein binds **GTP**, it turns **ON** and signals downstream protein
   <img src="images/image.png" alt="3D ribbon model of a small GTPase G domain bound to a guanine nucleotide and magnesium ion" width="380">
 </p>
 
-**Pfam** groups protein regions into families by sequence similarity and shared structural or functional traits. In this project I'm using Pfam family **`PF00071`**. `PF00071` is not a single gene, protein, or organism: it labels the conserved small GTPase domain shared across several subfamilies:
+**Pfam** groups protein regions into families by sequence similarity and shared structural or functional traits. My first dataset used Pfam family **`PF00071`**. `PF00071` is not a single gene, protein, or organism: it labels the conserved small GTPase domain shared across several subfamilies:
 
 | Subfamily | Main role |
 |---|---|
@@ -140,7 +140,7 @@ To get good at filling in blanks, a model has to learn which positions depend on
 
 So: **do the attention maps of a small transformer, trained only on sequences, recover real 3D contacts? And how does that compare to the classical method?**
 
-The classical method uses evolution: line up the same protein from many species, and positions that mutate together are probably touching. I'm starting with 5,000 unique sequences from `PF00071` (fetched from UniProt by `dataset.py`) and scoring contacts against the experimental crystal structure `2FN4` from the PDB, comparing three approaches:
+The classical method uses evolution: line up the same protein from many species, and positions that mutate together are probably touching. I'm using 6,480 sequences from seven subfamilies of the Ras superfamily (fetched from UniProt by `dataset.py`) and scoring contacts against the experimental crystal structure `2FN4` from the PDB, comparing three approaches:
 
 ```mermaid
 flowchart LR
@@ -261,18 +261,22 @@ How a masked protein sequence moves through [`model.py`](model.py):
 - [x] Feed-forward: 64 -> 256 -> GELU -> 64
 - [x] Modular `Model`, `Layer`, `Block`, and `OutputHead` classes with stacked blocks, `config.json` validation, and per-layer `.npz` checkpoints
 - [x] Backward pass written by hand for all layers and verified against finite differences (`python tests/grad_check.py`)
-- [x] `dataset.py`: fetches 5,000 unique `PF00071` sequences from UniProt and `2fn4.cif` from the PDB (this data sourcing pipeline was made using Claude)
+- [x] `dataset.py`: fetches proteins from seven Ras superfamily subfamilies (Ras, Rab, Rho, Ran, Arf, Sar1, Rheb) and drops any that are too similar to one already kept, which leaves 6,480. Also fetches `2fn4.cif` from the PDB (this data sourcing pipeline was made using Claude)
 
-**Training (NumPy)**
+**Training**
 - [x] `train.py`: a simple masked language model loop with hand-written Adam
 - [x] `test_train.py`: checks the gradients against finite differences and Adam against PyTorch
+- [x] Moved from NumPy to CuPy so it runs on the GPU. I wrote the model in NumPy, and the switch to CuPy was done using AI (Claude). The maths is the same, and the pure NumPy version is in commit [`7dbfbe9`](https://github.com/Karunya-Py/protein-transformer-from-scratch/tree/7dbfbe9)
 
 ```
+pip install -r requirements.txt
 python dataset.py
 python train.py
 ```
 
-First run (3,000 steps, about 24 minutes on a laptop CPU):
+This now needs an NVIDIA GPU.
+
+First run, on the old `PF00071` dataset (3,000 steps, about 24 minutes on a laptop CPU):
 
 | | Loss | Accuracy on hidden letters |
 |---|---|---|
@@ -285,9 +289,10 @@ These are from step 2,700, the best validation loss. Similar proteins are kept o
 **Current problem: overfitting.** I continued the run for another 1,100 steps. Training accuracy rose to 43.9%, but validation stayed flat at about 2.60 loss and 22.6% accuracy. The likely reason is that many `PF00071` sequences are near-copies of each other, so the model gains more from memorising them than from learning general patterns.
 
 **Next up**
-- [ ] Strictly remove highly similar sequences from the dataset
-- [ ] Sample a balanced mix of proteins from the subfamilies of the Ras superfamily (Ras, Rab, Rho and so on)
-- [ ] Verify against PyTorch
+- [x] Strictly remove highly similar sequences from the dataset
+- [x] Sample a mix of proteins from the subfamilies of the Ras superfamily (Ras, Rab, Rho and so on)
+- [ ] Train on the new dataset (about 8,200 steps)
+- [ ] Build the same architecture in PyTorch and compare the two with the same hyperparameters
 - [ ] Baselines and DCA
 - [ ] Contact evaluation from attention maps
 - [ ] Comparison with ESM-2 (35M)
