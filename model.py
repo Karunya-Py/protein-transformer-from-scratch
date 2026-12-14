@@ -1,9 +1,10 @@
 import json
+import math
 import uuid
 import numpy as np
 from pathlib import Path
 
-FILE_PATH = Path("weights")
+FILE_PATH = Path(__file__).parent / "weights"
 SEED = 36
 amino_acids = [
     'A', 'R', 'N', 'D', 'C', 'Q', 'E', 'G', 'H', 'I',
@@ -41,14 +42,14 @@ def residual_backward(grad_out):
     return grad_out, grad_out
 
 def gelu(x):
-    return 0.5 * x * (1 + np.tanh(0.7979 * (x + 0.044715 * x**3)))
+    return 0.5 * x * (1 + np.tanh(0.7979 * (x + 0.044715 * x * x * x)))
 
 def gelu_backward(z, grad_out):
     c = 0.7979
     k = 0.044715
-    u = c * (z + k * (z ** 3))
+    u = c * (z + k * z * z * z)
     th = np.tanh(u)
-    d_gelu = 0.5 * (1.0 + th) + 0.5 * z * (1.0 - th ** 2) * c * (1.0 + 3.0 * k * (z ** 2))
+    d_gelu = 0.5 * (1.0 + th) + 0.5 * z * (1.0 - th * th) * c * (1.0 + 3.0 * k * z * z)
     return grad_out * d_gelu
 
 
@@ -221,7 +222,7 @@ class Attention(Layer):
         K_h = K.reshape(N, self.N_HEADS, self.HEAD_DIM).transpose(1, 0, 2)
         V_h = V.reshape(N, self.N_HEADS, self.HEAD_DIM).transpose(1, 0, 2)
 
-        S = (Q_h @ K_h.transpose(0, 2, 1)) / np.sqrt(self.HEAD_DIM)
+        S = (Q_h @ K_h.transpose(0, 2, 1)) / math.sqrt(self.HEAD_DIM)
         pad_mask = (ids == PAD_ID)
         S[..., pad_mask] = -1e9
         A = softmax(S)
@@ -258,7 +259,7 @@ class Attention(Layer):
         sum_gA = np.sum(dA * A, axis=-1, keepdims=True)
         dS = A * (dA - sum_gA)
 
-        inv_sqrt_d = 1.0 / np.sqrt(self.HEAD_DIM)
+        inv_sqrt_d = 1.0 / math.sqrt(self.HEAD_DIM)
         dQ_h = inv_sqrt_d * np.matmul(dS, K_h)
         dK_h = inv_sqrt_d * np.matmul(dS.transpose(0, 2, 1), Q_h)
 

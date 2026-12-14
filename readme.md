@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![NumPy](https://img.shields.io/badge/NumPy-from%20scratch-013243?logo=numpy&logoColor=white)
-![Status](https://img.shields.io/badge/status-model%20%2B%20dataset%20ready-yellow)
+![Status](https://img.shields.io/badge/status-training%20works%2C%20fixing%20overfitting-yellow)
 
 A transformer encoder built from scratch in NumPy, trained on protein sequences, to see whether its attention can pick up which amino acids touch each other in 3D, using nothing but the sequence.
 
@@ -261,10 +261,32 @@ How a masked protein sequence moves through [`model.py`](model.py):
 - [x] Feed-forward: 64 -> 256 -> GELU -> 64
 - [x] Modular `Model`, `Layer`, `Block`, and `OutputHead` classes with stacked blocks, `config.json` validation, and per-layer `.npz` checkpoints
 - [x] Backward pass written by hand for all layers and verified against finite differences (`python tests/grad_check.py`)
-- [x] `dataset.py`: fetches 5,000 unique `PF00071` sequences from UniProt and `2fn4.cif` from the PDB
+- [x] `dataset.py`: fetches 5,000 unique `PF00071` sequences from UniProt and `2fn4.cif` from the PDB (this data sourcing pipeline was made using Claude)
+
+**Training (NumPy)**
+- [x] `train.py`: a simple masked language model loop with hand-written Adam
+- [x] `test_train.py`: checks the gradients against finite differences and Adam against PyTorch
+
+```
+python dataset.py
+python train.py
+```
+
+First run (3,000 steps, about 24 minutes on a laptop CPU):
+
+| | Loss | Accuracy on hidden letters |
+|---|---|---|
+| Guessing by amino acid frequency | 2.90 | 7.6% |
+| Validation (270 proteins) | 2.61 | 20.8% |
+| Training (3,112 proteins) | 2.00 | 38.3% |
+
+These are from step 2,700, the best validation loss. Similar proteins are kept on the same side of the split, so validation tests proteins with no close relatives in training.
+
+**Current problem: overfitting.** I continued the run for another 1,100 steps. Training accuracy rose to 43.9%, but validation stayed flat at about 2.60 loss and 22.6% accuracy. The likely reason is that many `PF00071` sequences are near-copies of each other, so the model gains more from memorising them than from learning general patterns.
 
 **Next up**
-- [ ] Masked language model loss and Adam training loop
+- [ ] Strictly remove highly similar sequences from the dataset
+- [ ] Sample a balanced mix of proteins from the subfamilies of the Ras superfamily (Ras, Rab, Rho and so on)
 - [ ] Verify against PyTorch
 - [ ] Baselines and DCA
 - [ ] Contact evaluation from attention maps
