@@ -1,2 +1,3 @@
 numpy>=1.24
 cupy-cuda12x[ctk]>=14
+torch>=2.1

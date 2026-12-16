@@ -2,22 +2,24 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?logo=python&logoColor=white)
 ![NumPy](https://img.shields.io/badge/NumPy-from%20scratch-013243?logo=numpy&logoColor=white)
-![Status](https://img.shields.io/badge/status-training%20works%2C%20PyTorch%20version%20next-yellow)
+![PyTorch](https://img.shields.io/badge/verified%20against-PyTorch-EE4C2C?logo=pytorch&logoColor=white)
+![Status](https://img.shields.io/badge/status-v1%20done%2C%20parked%20here-blue)
 
-A transformer encoder built from scratch in NumPy, trained on protein sequences, to see whether its attention can pick up which amino acids touch each other in 3D, using nothing but the sequence.
+**What this is: a transformer encoder written from scratch, no ML libraries, that reads a protein sequence with letters hidden and predicts what the missing amino acids are.** Every forward and backward pass derived and written by hand. It trains, it learns, and it is verified correct against a PyTorch build of the same architecture.
 
-This is a learning project first: I want to properly understand attention by building every piece myself. But it's built around a real research question too (more on that below).
+I started this to properly understand attention by building every piece myself, and that part is done. It was also built around a research question, whether the attention maps recover real 3D contacts, and that is where I'm stopping. See [Where this stops](#where-this-stops).
 
 ---
 
 ## Contents
 
 - [Some background on proteins](#some-background-on-proteins)
-- [What I'm doing](#what-im-doing)
+- [What I built](#what-i-built)
 - [The research question](#the-research-question)
 - [How the model works](#how-the-model-works)
 - [Done so far](#done-so-far)
 - [Results](#results)
+- [Where this stops](#where-this-stops)
 - [References](#references)
 - [Videos that helped me](#videos-that-helped-me)
 
@@ -117,15 +119,18 @@ When a Ras protein binds **GTP**, it turns **ON** and signals downstream protein
 
 ---
 
-## What I'm doing
+## What I built
 
-1. **Build a transformer encoder from scratch in NumPy:** embeddings, attention, layer norm, feed-forward, and later the full backward pass. No ML libraries, so I properly understand every operation.
-2. **Train it as a masked language model:** hide some amino acids in a sequence and make the model guess them from the surrounding context.
-3. **Verify it against PyTorch:** same weights, same input, the outputs and gradients should match.
-4. **Scale up with PyTorch** once the from-scratch version is proven correct.
-5. **Benchmark against ESM-2 (35M parameters)**, Meta's protein language model.
+1. **A transformer encoder from scratch in NumPy:** embeddings, attention, layer norm, feed-forward, and the full backward pass. No ML libraries, so I properly understand every operation. ✅
+2. **Trained as a masked language model:** hide some amino acids in a sequence and make the model guess them from the surrounding context. ✅
+3. **Verified against PyTorch:** same weights, same input, outputs and gradients match to `3.8e-06`. ✅
+4. **Scaled up with PyTorch** once the from-scratch version was proven correct. ✅
+5. **Benchmarked against ESM-2** (8M and 35M), Meta's protein language model. ✅
+6. **Read 3D contacts out of the attention maps.** Not done. This is [where I'm stopping](#where-this-stops).
 
-The original transformer from *Attention Is All You Need* was built for translation, so it has two halves. I'm only building the **left half, the encoder**, because I don't need to generate text, just understand the sequence. The encoder also lets every position look at every other position in both directions, which matters for finding contacts.
+Items 1 to 5 are v1, and that is what this repo is. Item 6 was the original motivation, and it turned out to need a lot more research than the model itself did.
+
+The original transformer from *Attention Is All You Need* was built for translation, so it has two halves. I only built the **left half, the encoder**, because I don't need to generate text, just understand the sequence. The encoder also lets every position look at every other position in both directions, which matters for finding contacts.
 
 <p align="center">
   <img src="images/transformer-architecture.png" alt="The transformer architecture from Attention Is All You Need; this project builds only the left half, the encoder" width="380">
@@ -137,11 +142,13 @@ The original transformer from *Attention Is All You Need* was built for translat
 
 ## The research question
 
+> This is the question that got me started, and it is the part v1 does **not** answer. The model and the plumbing below are all built. The contact evaluation is not. Keeping it here because it explains why the project is shaped the way it is, and because it is where I'd pick this up again.
+
 To get good at filling in blanks, a model has to learn which positions depend on each other, and in a protein the positions that depend on each other most are usually the ones touching in 3D.
 
 So: **do the attention maps of a small transformer, trained only on sequences, recover real 3D contacts? And how does that compare to the classical method?**
 
-The classical method uses evolution: line up the same protein from many species, and positions that mutate together are probably touching. I'm using 6,480 sequences from seven subfamilies of the Ras superfamily (fetched from UniProt by `dataset.py`) and scoring contacts against the experimental crystal structure `2FN4` from the PDB, comparing three approaches:
+The classical method uses evolution: line up the same protein from many species, and positions that mutate together are probably touching. The plan was 6,480 sequences from seven subfamilies of the Ras superfamily (fetched from UniProt by `dataset.py`), scored against the experimental crystal structure `2FN4` from the PDB, comparing three approaches:
 
 ```mermaid
 flowchart LR
@@ -277,12 +284,24 @@ python train.py
 
 This now needs an NVIDIA GPU.
 
-**Next up**
+**The PyTorch version**
+- [x] `model-pytorch.py`: the same encoder in PyTorch, batched, with autograd doing the derivatives. Pre-norm blocks, learned positional table, no biases on Q/K/V/O, the same GELU constants. 234,775 parameters, which is the same count as the from-scratch model.
+- [x] `python model-pytorch.py parity`: loads the `.npz` checkpoints written by `model.py` into the PyTorch model, runs the same masked sequence through both, and compares the logits, all four attention maps, and every parameter gradient. The worst disagreement is `3.8e-06`, which is float32 rounding. So the backward pass I derived by hand is right.
+- [x] The parity check also tests padding, which comparing against `model.py` cannot, because `model.py` only ever does one sequence at a time. It runs a protein alone, then padded out inside a batch next to a longer one, and checks the real positions come out the same. They do, exactly.
+
+```
+python model-pytorch.py parity    # needs the GPU, because model.py does
+python model-pytorch.py train     # pure PyTorch, runs on CPU too
+```
+
+**Data and training**
 - [x] Strictly remove highly similar sequences from the dataset
 - [x] Sample a mix of proteins from the subfamilies of the Ras superfamily (Ras, Rab, Rho and so on)
 - [x] Train on the new dataset (about 8,200 steps)
 - [x] Comparison with ESM-2 (8M and 35M)
-- [ ] Build the same architecture in PyTorch and compare the two with the same hyperparameters
+- [x] Build the same architecture in PyTorch and compare the two with the same hyperparameters (`model-pytorch.py`)
+
+**Not done, and not planned for now** (see [Where this stops](#where-this-stops))
 - [ ] A simple baseline that guesses from the neighbouring letters, and DCA
 - [ ] Contact evaluation from attention maps
 
@@ -295,7 +314,8 @@ The model plays a fill-in-the-blank game. I hide 15% of the letters in a protein
 | | Loss (lower is better) | Letters right out of 100 |
 |---|---|---|
 | Always guessing the most common letters | 2.90 | 9.5 |
-| **This model** (about 235,000 weights) | **2.55** | **20.9** |
+| **This model, from scratch** (about 235,000 weights) | **2.55** | **20.9** |
+| **This model, PyTorch** (same architecture, same size) | **2.50** | **22.8** |
 | ESM-2 8M (7.5 million weights) | 2.29 | 29.5 |
 | ESM-2 35M (33.5 million weights) | 2.04 | 36.7 |
 
@@ -329,20 +349,47 @@ The first model mostly learned its own narrow dataset. This test does favour the
 
 **7. I tested ESM-2 on the same thing.** Meta's published scores are on different proteins, so they can't be compared directly. I gave ESM-2 the same 518 proteins with the same letters hidden. It won.
 
+**8. I rebuilt it in PyTorch and trained it again.** Same architecture, same 8,197 steps, same hyperparameters, same train/validation split. It finished at 2.485 training and 2.499 validation (22.8%), against 2.53 and 2.55 (20.9%) from scratch.
+
+I don't read that small gap as PyTorch being better at the maths, because the gradients agree to `3.8e-06`. Two things differ. The PyTorch loss averages over every hidden position in the batch, so longer proteins pull harder, where `train.py` takes the mean per protein and then averages the 16. And a single run of each is not enough to separate that from ordinary run-to-run variance. The honest reading is that the two implementations train to the same place.
+
+The useful part is the speed. The from-scratch version does one protein per forward pass and took about 48 minutes on the GPU. The PyTorch version does 16 at a time and took about 20 minutes **on the CPU**, because my PyTorch install is a CPU-only build. Batching, not the framework, is what bought that.
+
 ### What I don't know yet
 
 - **What kind of patterns it learned.** Beating letter frequency is a low bar. It could be mostly using the letters right next to the hidden one. A simple baseline that only looks at the neighbours would show this.
-- **If the attention finds contacts.** This is the actual research question and I haven't tested it yet.
+- **If the attention finds contacts.** This is the actual research question, and it is the one thing v1 does not answer. See [Where this stops](#where-this-stops).
 - **How much ESM-2 has already seen.** It was trained on a huge public database, so some of these 518 proteins were probably in it.
 - It only knows the Ras superfamily, so these scores say nothing about other proteins.
 
-All the numbers are in [`results/`](results/). Steps 1400, 1600 and 2200 of the second run are missing because I didn't save them in time. The ESM-2 test (`results/esm2_benchmark.py`) and the graph (`results/plot.py`) were made using Claude.
+All the numbers are in [`results/`](results/), including the PyTorch run in `run3_pytorch.csv`. Steps 1400, 1600 and 2200 of the second run are missing because I didn't save them in time. The ESM-2 test (`results/esm2_benchmark.py`) and the graph (`results/plot.py`) were made using Claude.
 
 ### The best part
 
 Honestly, the best part of this whole project is watching it train. Every 200 steps it stops and checks itself on proteins it has never seen, and I sit there waiting for one number, the val loss, to see if it learned a little.
 
 On the second run it got stuck. From step 1000 to 1200 the val loss went from 2.838 to 2.837, and I thought that was it. Then by step 1800 it was at 2.792 and dropping again. It's a tiny change, but when you derived the gradients yourself, seeing that number go down gives you a kind of rush.
+
+---
+
+## Where this stops
+
+**I'm calling this v1 and parking it here.**
+
+What exists is a protein transformer I built myself, from the maths up, that does a real job: give it a protein sequence with letters hidden and it predicts the missing amino acids. It gets 20.9% of them right where frequency guessing gets 9.5%, and it is verified correct, not just plausible. Same weights and same input as a PyTorch build of the same architecture produce the same logits, the same attention maps and the same gradients to `3.8e-06`. For a network where I derived every backward pass by hand, that is the result I actually wanted.
+
+The next piece, reading 3D contacts out of the attention maps, is a different project. It needs real depth in protein structure, how contacts are defined and measured from a crystal structure, how to map a PDB chain onto my sequence positions, and how contact prediction is scored. It also needs the attention-map side: which heads to look at, how to pool across heads and layers, how to correct for the fact that neighbouring positions always attend to each other. Then DCA on top as the classical baseline. Each of those is weeks of reading before a single number means anything, and getting it wrong produces a plot that looks fine and says nothing.
+
+So rather than rush that and publish a result I can't defend, I'm stopping at the part I can.
+
+**What you can take from this repo**
+
+- A transformer encoder with every forward and backward pass written by hand, checked against finite differences and against PyTorch
+- The same architecture in PyTorch, batched, for anyone who wants to train it properly
+- A clean, de-duplicated Ras superfamily dataset and the script that builds it
+- Honest numbers against ESM-2, including the parts where ESM-2 wins
+
+If I come back to it, [the research question](#the-research-question) is still sitting there, and the attention maps are already being returned by both models.
 
 ---
 
